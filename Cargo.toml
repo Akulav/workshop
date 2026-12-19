@@ -1,0 +1,50 @@
+[package]
+name = "workshop"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.89"
+description = "A self-hosted place to chat with Claude and let it work on your GitHub projects inside sealed boxes, made to run on AutoNode."
+authors = ["Akulav"]
+license-file = "LICENSE"
+publish = false
+# AutoNode starts `./target/release/<default-run>`: the web app.
+default-run = "workshop"
+
+# The web app: an ordinary AutoNode website (runs as the `autonode` user).
+[[bin]]
+name = "workshop"
+path = "src/main.rs"
+
+# The guard: a separate service installed once with root (deploy/install-guard.sh).
+# It is the only part allowed to create boxes. Linux only.
+[[bin]]
+name = "workshop-guard"
+path = "src/guard_main.rs"
+
+[dependencies]
+argon2 = "0.5"
+axum = { version = "0.8", features = ["macros"] }
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+# Only the guard uses it, and the guard only builds on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+base64 = "0.22"
+
+[dev-dependencies]
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

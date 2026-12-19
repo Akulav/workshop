@@ -1,0 +1,7 @@
+/target/
+# Local data when running on your own computer (DATA_DIR defaults to ./data)
+/data/
+*.log
+.DS_Store
+# graphify knowledge graph (local, rebuilt with `graphify update .`)
+graphify-out/
