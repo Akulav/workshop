@@ -1,26 +1,9 @@
-//! The protocol between the web app and the guard.
-//!
-//! One JSON object per line over a Unix socket. The app sends an
-//! [`Envelope`] (the shared token plus a [`Request`]); the guard answers with
-//! one [`Reply`] line, except for `events`, which keeps the connection open
-//! and sends one event per line (`{"event": ...}`) plus `{"ping": true}`
-//! every 15 seconds.
-
-#![allow(dead_code)]
+//! The requests the interface makes of the engine (or of the preview
+//! engine), and the checks every request goes through.
 
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Longest request line either side accepts (a message plus JSON overhead).
-pub const MAX_LINE: usize = 256 * 1024;
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Envelope {
-    pub token: String,
-    #[serde(flatten)]
-    pub req: Request,
-}
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -29,15 +12,14 @@ pub enum SecretKind {
     Github,
 }
 
-/// Limits the app asks for. The guard clamps them to its own ceilings
-/// (`/etc/workshop-guard/config.json`), so the app can never ask for more.
+/// Limits from Settings. The engine clamps them to what the machine has.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct Limits {
-    /// RAM per box, in MB.
+    /// RAM per box, in MB (checked every 15 seconds).
     pub mem_mb: u32,
-    /// Processor threads per box (may be fractional).
+    /// Processor threads per box.
     pub cpus: f32,
-    /// Disk per box (repo, caches, build output), in MB.
+    /// Disk per box (project, caches, build output), in MB.
     pub disk_mb: u32,
     /// Boxes running at the same time; the rest wait in a queue.
     pub max_parallel: u32,
@@ -54,7 +36,7 @@ impl Default for Limits {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
-    /// Version, connected accounts, ceilings and running boxes.
+    /// Version, connected accounts, ceilings, awake boxes, whether boxes work here.
     Status,
     SetSecret {
         kind: SecretKind,
@@ -72,11 +54,6 @@ pub enum Request {
         repo: Option<String>,
         limits: Limits,
     },
-    /// Stream the chat's events numbered `from` and up (0 for all).
-    Events {
-        chat: String,
-        from: u64,
-    },
     /// Stop Claude and put the box to sleep. The chat can continue later.
     Stop {
         chat: String,
@@ -91,24 +68,6 @@ pub enum Request {
         title: String,
         body: String,
     },
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Reply {
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-impl Reply {
-    pub fn ok(data: serde_json::Value) -> Self {
-        Reply { ok: true, data: Some(data), error: None }
-    }
-    pub fn err(msg: impl Into<String>) -> Self {
-        Reply { ok: false, data: None, error: Some(msg.into()) }
-    }
 }
 
 /// Chat ids are made by the app: 16 lowercase hex characters.
@@ -157,11 +116,11 @@ mod tests {
     }
 
     #[test]
-    fn envelope_round_trip() {
-        let e = Envelope { token: "t".into(), req: Request::Stop { chat: "0123456789abcdef".into() } };
-        let s = serde_json::to_string(&e).unwrap();
+    fn request_round_trip() {
+        let r = Request::Stop { chat: "0123456789abcdef".into() };
+        let s = serde_json::to_string(&r).unwrap();
         assert!(s.contains("\"op\":\"stop\""));
-        let back: Envelope = serde_json::from_str(&s).unwrap();
-        assert!(matches!(back.req, Request::Stop { .. }));
+        let back: Request = serde_json::from_str(&s).unwrap();
+        assert!(matches!(back, Request::Stop { .. }));
     }
 }

@@ -1,7 +1,20 @@
 # Changelog
 
-All notable changes to Workshop. The app updates itself through AutoNode; when a
-release says **the guard changed**, run `sudo bash deploy/install-guard.sh` again.
+All notable changes to Workshop. It updates itself through AutoNode.
+
+## [0.0.2] - 2026-12-19
+
+**No more guard, installer or root.** Workshop now makes its sealed boxes itself.
+
+- **Boxes without root:** each chat's box is made with unprivileged Linux namespaces (user, mount, PID, network, IPC, UTS) and Landlock, by the app itself. Podman, the `workshop` user, the firewall rules and `install-guard.sh` are gone: add the site in AutoNode, set `DATA_DIR`, done.
+- **Filtering proxy:** boxes have no network of their own. Their only way out is a proxy in the app that connects to the public internet on ports 443 and 80 and refuses your server, its websites and your home network, also when a name resolves to them.
+- **Self-test:** at start-up the app starts a test box and checks it can't see `DATA_DIR`, AutoNode or a neighbouring program. If it can, boxes don't start and Settings → About says why.
+- **Claude Code is installed automatically** into `DATA_DIR/tools` with the first chat, and refreshed daily.
+- **Limits:** memory per box is checked every 15 seconds (set a memory limit for the site in AutoNode for a hard total); processor threads are whole threads.
+- **Publishing** puts the box to sleep first.
+- **Tests that start real boxes** and check their walls from inside, run in CI on every push.
+
+**Upgrading from 0.0.1:** remove the old guard with `sudo bash deploy/uninstall-guard.sh --purge` from a 0.0.1 checkout (or `systemctl disable --now workshop-guard.socket workshop-guard-firewall.service`), then reconnect your accounts in Settings: they were kept by the guard.
 
 ## [0.0.1] - 2026-12-19
 

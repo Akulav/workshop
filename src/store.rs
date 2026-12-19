@@ -4,7 +4,7 @@
 //! - `settings.json` — password hash, session secret, limits, setup code
 //! - `chats.json`    — the chat list (titles, repositories, times)
 //!
-//! Account tokens are not here: they live in the guard.
+//! Account tokens are not here: the engine keeps them in `secrets.json`.
 
 use crate::proto::Limits;
 use serde::{Deserialize, Serialize};

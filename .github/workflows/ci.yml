@@ -19,11 +19,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Lints
         run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Tests
+      # Ubuntu 24.04 lets AppArmor block unprivileged user namespaces; Debian,
+      # Proxmox containers and most servers don't. Allow them so real boxes run.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Tests (including real boxes)
         run: cargo test --locked
+        env:
+          WORKSHOP_SANDBOX_TEST: "1"
       - name: Release build (what AutoNode runs)
         run: cargo build --locked --release
-      - name: Installer syntax
-        run: bash -n deploy/install-guard.sh && bash -n deploy/uninstall-guard.sh
       - name: Interface syntax
         run: node --check web/app.js

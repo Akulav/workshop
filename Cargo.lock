@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "workshop"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "argon2",
  "axum",
@@ -808,6 +808,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "libc",
  "rand",
  "serde",
  "serde_json",

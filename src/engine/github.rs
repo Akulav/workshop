@@ -2,12 +2,12 @@
 //! and publishing a box's work as a pull request.
 //!
 //! The GitHub token never enters a box. Publishing happens in a "clean room":
-//! the guard fetches the box's commits into a fresh bare repository of its
+//! Workshop fetches the box's commits into a fresh bare repository of its
 //! own and pushes from there, so nothing Claude wrote into `.git/config`
 //! (hooks, `insteadOf`, credential helpers…) runs with the token.
 
-use super::Guard;
-use base64::Engine;
+use super::Engine;
+use base64::Engine as _;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Stdio;
@@ -19,7 +19,7 @@ const API: &str = "https://api.github.com";
 
 /// Call the GitHub API with curl. The token travels in curl's config on
 /// stdin, so it never shows up in `ps`. Returns (HTTP status, JSON body).
-async fn api(g: &Guard, method: &str, path: &str, token: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+async fn api(g: &Engine, method: &str, path: &str, token: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
     let mut c = Command::new("curl");
     c.args(["--silent", "--show-error", "--max-time", "30", "--proto", "=https"])
         .args(["--request", method, "--write-out", "\n%{http_code}", "--config", "-"])
@@ -30,7 +30,7 @@ async fn api(g: &Guard, method: &str, path: &str, token: &str, body: Option<&Val
         .kill_on_drop(true);
     let body_file = match body {
         Some(b) => {
-            let f = g.cfg.data_dir.join(format!("req-{}.json", rand::random::<u64>()));
+            let f = g.data.join(format!("req-{}.json", rand::random::<u64>()));
             super::write_private(&f, b.to_string().as_bytes()).map_err(|e| e.to_string())?;
             c.args(["--header", "Content-Type: application/json", "--data-binary"]).arg(format!("@{}", f.display()));
             Some(f)
@@ -40,7 +40,8 @@ async fn api(g: &Guard, method: &str, path: &str, token: &str, body: Option<&Val
     let result = async {
         let mut child = c.spawn().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "curl isn't installed. Run the guard installer again.".to_string()
+                "curl isn't installed on the server. Install it (for example `apt install curl`) and try again."
+                    .to_string()
             } else {
                 format!("Couldn't start curl: {e}")
             }
@@ -49,7 +50,7 @@ async fn api(g: &Guard, method: &str, path: &str, token: &str, body: Option<&Val
             "header = \"Authorization: Bearer {token}\"\n\
              header = \"Accept: application/vnd.github+json\"\n\
              header = \"X-GitHub-Api-Version: 2022-11-28\"\n\
-             user-agent = \"workshop-guard/{}\"\n",
+             user-agent = \"workshop/{}\"\n",
             env!("CARGO_PKG_VERSION")
         );
         if let Some(mut stdin) = child.stdin.take() {
@@ -78,7 +79,7 @@ async fn api(g: &Guard, method: &str, path: &str, token: &str, body: Option<&Val
     result
 }
 
-pub async fn whoami(g: &Guard, token: &str) -> Result<String, String> {
+pub async fn whoami(g: &Engine, token: &str) -> Result<String, String> {
     let (code, v) = api(g, "GET", "/user", token, None).await?;
     if code == 401 {
         return Err("GitHub didn't accept that token. Make a new one and paste it again.".into());
@@ -89,7 +90,7 @@ pub async fn whoami(g: &Guard, token: &str) -> Result<String, String> {
     v["login"].as_str().map(str::to_string).ok_or_else(|| "GitHub sent an unexpected answer.".into())
 }
 
-pub async fn repos(g: &Guard, token: &str) -> Result<Value, String> {
+pub async fn repos(g: &Engine, token: &str) -> Result<Value, String> {
     let mut out = Vec::new();
     for page in 1..=5 {
         let (code, v) =
@@ -124,8 +125,8 @@ pub async fn repos(g: &Guard, token: &str) -> Result<Value, String> {
 
 /// git with no system or user config, only https, and the token sent as a
 /// header for github.com alone (never written to disk, not visible in `ps`).
-fn git(g: &Guard, token: Option<&str>) -> Command {
-    let home = g.cfg.data_dir.join("githome");
+fn git(g: &Engine, token: Option<&str>) -> Command {
+    let home = g.data.join("githome");
     let _ = std::fs::create_dir_all(&home);
     let mut c = Command::new("git");
     c.env_clear()
@@ -166,12 +167,12 @@ pub fn branch_for(chat: &str) -> String {
 
 /// Copy a repository into an empty folder and start the chat's own branch.
 /// Returns (work branch, default branch).
-pub async fn clone(g: &Guard, token: &str, repo: &str, dir: &Path, chat: &str) -> Result<(String, String), String> {
+pub async fn clone(g: &Engine, token: &str, repo: &str, dir: &Path, chat: &str) -> Result<(String, String), String> {
     let mut c = git(g, Some(token));
     c.args(["clone", "--quiet", "--depth", "50", "--no-tags"]).arg(format!("https://github.com/{repo}.git")).arg(dir);
     run(c, "Copying the repository from GitHub", 600).await.map_err(|e| {
         if e.contains("not found") || e.contains("403") {
-            format!("GitHub didn't let the guard copy {repo}. Check that the token can read it.")
+            format!("GitHub didn't let Workshop copy {repo}. Check that the token can read it.")
         } else {
             e
         }
@@ -186,12 +187,16 @@ pub async fn clone(g: &Guard, token: &str, repo: &str, dir: &Path, chat: &str) -
     Ok((branch, default_branch))
 }
 
-pub async fn publish(g: &Guard, chat: &str, token: &str, title: &str, body: &str) -> Result<String, String> {
+pub async fn publish(g: &Engine, chat: &str, token: &str, title: &str, body: &str) -> Result<String, String> {
     let b = super::boxes::get(g, chat).await;
     let meta = b.load_meta();
     let (Some(repo), Some(branch), Some(base)) = (meta.repo, meta.branch, meta.default_branch) else {
         return Err("This chat isn't connected to a repository, so there's nothing to publish.".into());
     };
+
+    // Put the box to sleep first, so nothing in it can change the folder
+    // between the check below and the fetch.
+    super::boxes::sleep_now(g, chat, "Put to sleep to publish. Send a message to continue.").await?;
 
     // The box's .git must be a real folder: a `.git` file or link could point
     // git at somewhere else on the server.
@@ -201,17 +206,17 @@ pub async fn publish(g: &Guard, chat: &str, token: &str, title: &str, body: &str
         return Err("The box's git folder was replaced, so it can't be published safely. Start a new chat.".into());
     }
 
-    let room = g.cfg.data_dir.join("publish").join(chat);
+    let room = g.data.join("publish").join(chat);
     let _ = std::fs::remove_dir_all(&room);
     std::fs::create_dir_all(&room).map_err(|e| format!("Couldn't prepare publishing: {e}"))?;
     let mut c = git(g, None);
     c.arg("init").arg("--quiet").arg("--bare").arg(&room);
     run(c, "Preparing to publish", 30).await?;
 
-    // Fetch only objects: upload-pack runs in the box's repository, which
-    // belongs to another user, hence safe.directory for this one call.
+    // Fetch only objects, without the token: upload-pack runs in the box's
+    // repository, with hooks and fsmonitor turned off by `git()`.
     let mut c = git(g, None);
-    c.args(["-c", "protocol.file.allow=always", "-c", "safe.directory=*"])
+    c.args(["-c", "protocol.file.allow=always"])
         .arg("-C")
         .arg(&room)
         .args(["fetch", "--quiet", "--no-tags"])

@@ -1,7 +1,7 @@
 //! HTTP: the page, the JSON API and the live chat stream.
 
 use crate::auth::{self, Lockouts};
-use crate::guard_client::GuardConn;
+use crate::backend::Backend;
 use crate::proto::{self, Limits, Request, SecretKind};
 use crate::store::{self, Chat, Store};
 use axum::extract::{ConnectInfo, Path, Query, Request as HttpRequest, State};
@@ -23,7 +23,7 @@ use tokio_stream::wrappers::ReceiverStream;
 
 pub struct AppState {
     pub store: Store,
-    pub guard: GuardConn,
+    pub engine: Backend,
     pub lockouts: Mutex<Lockouts>,
 }
 
@@ -41,8 +41,8 @@ fn bad(msg: impl Into<String>) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, msg.into())
 }
 
-/// Errors from the guard are already full sentences for the user.
-fn guard_err(msg: String) -> ApiError {
+/// Errors from the engine are already full sentences for the user.
+fn engine_err(msg: String) -> ApiError {
     ApiError(StatusCode::BAD_GATEWAY, msg)
 }
 
@@ -170,7 +170,7 @@ async fn session(State(s): S, headers: HeaderMap) -> ApiResult {
     Ok(Json(json!({
         "setup_needed": setup_needed,
         "signed_in": !setup_needed && signed_in(&s, &headers).await,
-        "preview": s.guard.is_preview(),
+        "preview": s.engine.is_preview(),
     })))
 }
 
@@ -327,23 +327,23 @@ async fn change_password(
 
 async fn status(State(s): S) -> ApiResult {
     let limits = s.store.settings.lock().await.limits;
-    let (guard, guard_error) = match s.guard.call(Request::Status).await {
+    let (engine, engine_error) = match s.engine.call(Request::Status).await {
         Ok(v) => (v, Value::Null),
         Err(e) => (Value::Null, Value::String(e)),
     };
     Ok(Json(json!({
         "version": proto::VERSION,
-        "preview": s.guard.is_preview(),
+        "preview": s.engine.is_preview(),
         "limits": limits,
-        "guard": guard,
-        "guard_error": guard_error,
+        "engine": engine,
+        "engine_error": engine_error,
     })))
 }
 
 async fn set_limits(State(s): S, Json(l): Json<Limits>) -> ApiResult {
-    // The guard enforces its own ceiling; keep what we store within it too.
+    // The engine clamps to what the machine has; keep what we store within it too.
     let ceiling: Option<Limits> =
-        s.guard.call(Request::Status).await.ok().and_then(|v| serde_json::from_value(v["ceiling"].clone()).ok());
+        s.engine.call(Request::Status).await.ok().and_then(|v| serde_json::from_value(v["ceiling"].clone()).ok());
     let c =
         ceiling.unwrap_or(Limits { mem_mb: 65536, cpus: 64.0, disk_mb: 1 << 20, max_parallel: 8, idle_minutes: 240 });
     if !l.cpus.is_finite() {
@@ -351,7 +351,7 @@ async fn set_limits(State(s): S, Json(l): Json<Limits>) -> ApiResult {
     }
     let l = Limits {
         mem_mb: l.mem_mb.clamp(512, c.mem_mb),
-        cpus: l.cpus.clamp(0.25, c.cpus),
+        cpus: l.cpus.round().clamp(1.0, c.cpus),
         disk_mb: l.disk_mb.clamp(1024, c.disk_mb),
         max_parallel: l.max_parallel.clamp(1, c.max_parallel),
         idle_minutes: l.idle_minutes.clamp(1, c.idle_minutes),
@@ -379,18 +379,18 @@ struct TokenBody {
 
 async fn connect_account(State(s): S, Path(k): Path<String>, Json(b): Json<TokenBody>) -> ApiResult {
     let kind = kind_of(&k)?;
-    let v = s.guard.call(Request::SetSecret { kind, value: b.token }).await.map_err(guard_err)?;
+    let v = s.engine.call(Request::SetSecret { kind, value: b.token }).await.map_err(engine_err)?;
     Ok(Json(v))
 }
 
 async fn disconnect_account(State(s): S, Path(k): Path<String>) -> ApiResult {
     let kind = kind_of(&k)?;
-    s.guard.call(Request::ClearSecret { kind }).await.map_err(guard_err)?;
+    s.engine.call(Request::ClearSecret { kind }).await.map_err(engine_err)?;
     Ok(Json(json!({ "ok": true })))
 }
 
 async fn repos(State(s): S) -> ApiResult {
-    Ok(Json(s.guard.call(Request::Repos).await.map_err(guard_err)?))
+    Ok(Json(s.engine.call(Request::Repos).await.map_err(engine_err)?))
 }
 
 // ---------- chats ----------
@@ -477,7 +477,7 @@ async fn rename_chat(State(s): S, Path(id): Path<String>, Json(b): Json<Rename>)
 
 async fn delete_chat(State(s): S, Path(id): Path<String>) -> ApiResult {
     find_chat(&s, &id).await?;
-    s.guard.call(Request::Delete { chat: id.clone() }).await.map_err(guard_err)?;
+    s.engine.call(Request::Delete { chat: id.clone() }).await.map_err(engine_err)?;
     let mut chats = s.store.chats.lock().await;
     let next: Vec<Chat> = chats.iter().filter(|c| c.id != id).cloned().collect();
     s.store.write_chats(&next).map_err(bad)?;
@@ -506,10 +506,10 @@ async fn send_message(State(s): S, Path(id): Path<String>, Json(b): Json<Message
         return Err(bad("Write a message first."));
     }
     let limits = s.store.settings.lock().await.limits;
-    s.guard
+    s.engine
         .call(Request::Send { chat: id.clone(), text: text.clone(), repo: chat.repo.clone(), limits })
         .await
-        .map_err(guard_err)?;
+        .map_err(engine_err)?;
     let first = chat.created == chat.updated;
     let c = update_chat(&s, &id, |c| {
         c.updated = store::now();
@@ -523,7 +523,7 @@ async fn send_message(State(s): S, Path(id): Path<String>, Json(b): Json<Message
 
 async fn stop_chat(State(s): S, Path(id): Path<String>) -> ApiResult {
     find_chat(&s, &id).await?;
-    s.guard.call(Request::Stop { chat: id }).await.map_err(guard_err)?;
+    s.engine.call(Request::Stop { chat: id }).await.map_err(engine_err)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -539,7 +539,7 @@ async fn publish_chat(State(s): S, Path(id): Path<String>, Json(b): Json<Publish
     let chat = find_chat(&s, &id).await?;
     let title = if b.title.trim().is_empty() { chat.title.clone() } else { b.title.chars().take(200).collect() };
     let body: String = b.body.chars().take(20_000).collect();
-    Ok(Json(s.guard.call(Request::Publish { chat: id, title, body }).await.map_err(guard_err)?))
+    Ok(Json(s.engine.call(Request::Publish { chat: id, title, body }).await.map_err(engine_err)?))
 }
 
 #[derive(Deserialize)]
@@ -559,7 +559,7 @@ async fn chat_events(
     let resumed =
         headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).map(|n| n + 1);
     let from = resumed.map_or(q.from, |r| r.max(q.from));
-    let rx = s.guard.events(&id, from).await.map_err(guard_err)?;
+    let rx = s.engine.events(&id, from).await;
     let stream = ReceiverStream::new(rx).filter_map(|v| {
         if let Some(ev) = v.get("event") {
             let n = ev["n"].as_u64().unwrap_or(0);

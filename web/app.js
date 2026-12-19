@@ -262,7 +262,7 @@ function go(id, mobileOpen = true) {
 
 function sidebar() {
   const list = h('div', { class: 'chat-list' });
-  const awake = new Set((state.status && state.status.guard && state.status.guard.awake) || []);
+  const awake = new Set((state.status && state.status.engine && state.status.engine.awake) || []);
   const groups = [['Today', 86400e3], ['This week', 7 * 86400e3], ['Earlier', Infinity]];
   let gi = -1;
   for (const c of state.chats) {
@@ -287,19 +287,29 @@ function sidebar() {
     h('div', { class: 'side-foot' }, h('button', { class: 'btn', onclick: () => openSettings() }, icon('gear'), 'Settings'), made()));
 }
 
+// Shown when this server won't let Workshop make sealed boxes.
+function sandboxNotice(g) {
+  const sb = g.sandbox;
+  if (!sb || !sb.checked || sb.ok) return null;
+  return h('div', { class: 'notice' }, h('div', { class: 'grow' },
+    h('strong', {}, 'Boxes can’t start on this server'), h('span', { class: 'muted small' }, sb.message)));
+}
+
 // ---------- home: start a chat ----------
 
 function home() {
   const s = state.status || {};
-  const g = s.guard;
+  const g = s.engine;
   const wrap = h('div', { class: 'home-inner' },
     h('button', { class: 'btn ghost back', onclick: () => go(null, false) }, icon('back'), 'Chats'),
     h('h1', {}, 'What should we work on?'),
     h('p', { class: 'lead' }, 'Pick a project and tell Claude what you need, or just talk. Every chat gets its own sealed box on your server.'));
 
-  if (s.guard_error) {
-    wrap.append(h('div', { class: 'notice' }, h('div', { class: 'grow' }, h('strong', {}, 'The guard isn’t reachable'), h('span', { class: 'muted small' }, s.guard_error))));
+  if (s.engine_error) {
+    wrap.append(h('div', { class: 'notice' }, h('div', { class: 'grow' }, h('strong', {}, 'Something went wrong'), h('span', { class: 'muted small' }, s.engine_error))));
   } else if (g) {
+    const box = sandboxNotice(g);
+    if (box) wrap.append(box);
     if (!g.claude) wrap.append(h('div', { class: 'notice' },
       h('div', { class: 'grow' }, h('strong', {}, 'Connect your Claude account'), h('span', { class: 'muted small' }, 'Claude needs it to work in the boxes.')),
       h('button', { class: 'btn primary', onclick: () => openSettings('accounts') }, 'Connect')));
@@ -666,10 +676,10 @@ async function reloadStatus() {
 }
 
 function accounts() {
-  const g = (state.status && state.status.guard) || {};
+  const g = (state.status && state.status.engine) || {};
   const wrap = h('div');
-  if (state.status && state.status.guard_error) {
-    wrap.append(h('div', { class: 'notice' }, h('div', { class: 'grow' }, h('strong', {}, 'The guard isn’t reachable'), h('span', { class: 'muted small' }, state.status.guard_error))));
+  if (state.status && state.status.engine_error) {
+    wrap.append(h('div', { class: 'notice' }, h('div', { class: 'grow' }, h('strong', {}, 'Something went wrong'), h('span', { class: 'muted small' }, state.status.engine_error))));
     return wrap;
   }
   const redraw = () => wrap.replaceWith(accounts());
@@ -707,7 +717,7 @@ function accounts() {
     g.claude ? null : tokenForm('claude', 'sk-ant-…', h('div', { class: 'how' },
       'On any computer with Claude Code installed:',
       h('ol', {}, h('li', {}, 'Run ', h('code', {}, 'claude setup-token'), ' and sign in with your Claude account.'),
-        h('li', {}, 'Paste the token it prints here. It stays on your server, inside the guard.')))),
+        h('li', {}, 'Paste the token it prints here. It stays on your server. Claude uses it inside its boxes.')))),
     h('div', { class: 'gap' }),
     h('div', { class: 'group-box' }, h('div', { class: 'row' },
       h('div', { class: 'grow' }, h('strong', {}, 'GitHub'), h('span', {}, g.github ? `Connected as ${g.github}` : 'Not connected')),
@@ -717,7 +727,7 @@ function accounts() {
         h('li', {}, 'Open ', h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener noreferrer' }, 'GitHub → New fine-grained token'), '.'),
         h('li', {}, 'Choose the repositories Claude may use (all, or just some).'),
         h('li', {}, 'Permissions: ', h('b', {}, 'Contents'), ' and ', h('b', {}, 'Pull requests'), ': Read and write.'),
-        h('li', {}, 'Create it and paste it here. Boxes never see it: only the guard uses it.')))),
+        h('li', {}, 'Create it and paste it here. Boxes never see it: only Workshop itself uses it, to copy projects and publish.')))),
   ].filter(Boolean));
   return wrap;
 }
@@ -725,7 +735,7 @@ function accounts() {
 function limits() {
   const s = state.status || {};
   const l = { ...(s.limits || {}) };
-  const c = (s.guard && s.guard.ceiling) || { mem_mb: 4096, cpus: 3, disk_mb: 20480, max_parallel: 2, idle_minutes: 60 };
+  const c = (s.engine && s.engine.ceiling) || { mem_mb: 4096, cpus: 3, disk_mb: 20480, max_parallel: 2, idle_minutes: 60 };
   const gb = (mb) => (mb / 1024).toFixed(mb % 1024 ? 1 : 0) + ' GB';
   const slider = (key, label, min, max, step, fmt, help) => {
     const val = h('span', {}, fmt(l[key]));
@@ -740,16 +750,13 @@ function limits() {
     toast('Limits saved. New and woken boxes use them.');
   }));
   return h('div', {},
-    h('p', { class: 'how' }, 'Each chat runs in its own box. These limits keep boxes from slowing down your websites, which always get the processor first. The guard’s installer sets the highest values allowed.'),
+    h('p', { class: 'how' }, 'Each chat runs in its own box. These limits keep boxes from slowing down your websites, which always get the processor and disk first. The highest values are what this server has.'),
     h('div', { class: 'group-box' },
-      slider('mem_mb', 'Memory per box', 512, c.mem_mb, 256, gb, 'Claude itself needs about 400 MB; builds need more.'),
-      slider('cpus', 'Processor threads per box', 0.5, c.cpus, 0.5, (v) => `${v} thread${v === 1 ? '' : 's'}`, 'A cap, not a reservation: websites still come first.'),
+      slider('mem_mb', 'Memory per box', 512, c.mem_mb, 256, gb, 'Claude itself needs about 400 MB; builds need more. Checked every 15 seconds: a box over its limit is stopped. For a hard cap on all of Workshop, set a memory limit for the site in AutoNode.'),
+      slider('cpus', 'Processor threads per box', 1, c.cpus, 1, (v) => `${v} thread${v === 1 ? '' : 's'}`, 'A cap, not a reservation: websites still come first.'),
       slider('disk_mb', 'Disk per box', 1024, c.disk_mb, 1024, gb, 'The project, its downloads and build files. A box over its limit is stopped.'),
       slider('max_parallel', 'Boxes at the same time', 1, c.max_parallel, 1, (v) => String(v), 'Others wait in a queue.'),
       slider('idle_minutes', 'Sleep after', 1, c.idle_minutes, 1, (v) => `${v} min idle`, 'A sleeping box uses no memory. Your next message wakes it where it left off.')),
-    s.guard && !s.guard.limits_enforced && !s.preview
-      ? h('p', { class: 'how warn' }, 'The guard couldn’t set up per-box limits on this server, so only the totals from the installer apply. See the README’s troubleshooting section.')
-      : null,
     h('div', { class: 'actions' }, save));
 }
 
@@ -781,8 +788,12 @@ function security() {
 
 function about() {
   const s = state.status || {};
-  const g = s.guard;
-  const mismatch = g && g.version !== s.version;
+  const g = s.engine || {};
+  const sb = g.sandbox || {};
+  const boxes = s.preview ? 'Preview: nothing runs'
+    : !sb.checked ? 'Checking…'
+    : !sb.ok ? 'Can’t start on this server'
+    : sb.shared_proc ? 'Sealed (Landlock)' : 'Sealed';
   return h('div', {},
     h('div', { class: 'about-head' },
       h('img', { src: '/icon.svg', alt: '' }),
@@ -790,9 +801,11 @@ function about() {
       h('p', { class: 'muted small' }, 'Chat with Claude and let it work on your projects in sealed boxes.')),
     h('div', { class: 'group-box' },
       h('div', { class: 'row' }, h('div', { class: 'grow' }, h('strong', {}, 'App')), h('span', { class: 'muted' }, s.version || '?')),
-      h('div', { class: 'row' }, h('div', { class: 'grow' }, h('strong', {}, 'Guard'),
-        mismatch ? h('span', { class: 'warn' }, 'Different version from the app. Run the guard installer again to update it.') : null),
-      h('span', { class: 'muted' }, s.preview ? 'Preview' : g ? g.version : 'Not reachable'))),
+      h('div', { class: 'row' }, h('div', { class: 'grow' }, h('strong', {}, 'Boxes'),
+        sb.checked && !sb.ok ? h('span', { class: 'warn' }, sb.message) : null),
+      h('span', { class: 'muted' }, boxes)),
+      h('div', { class: 'row' }, h('div', { class: 'grow' }, h('strong', {}, 'Claude Code')),
+        h('span', { class: 'muted' }, s.preview ? '—' : g.claude_code || 'Installed with the first chat'))),
     made());
 }
 

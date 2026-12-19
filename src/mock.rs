@@ -1,5 +1,5 @@
-//! The preview guard: used on any computer without the real guard (Windows,
-//! macOS, or `WORKSHOP_GUARD=preview`). It answers like the guard but runs
+//! The preview engine: used on any computer that isn't Linux, or with
+//! `WORKSHOP_PREVIEW=1`. It answers like the real engine but runs
 //! nothing: chats get a scripted reply, so the interface can be built and
 //! tried anywhere. Nothing it shows is real.
 
@@ -72,7 +72,8 @@ impl Mock {
                     "github": *self.github.lock().await,
                     "ceiling": Limits { mem_mb: 4096, cpus: 3.0, disk_mb: 20480, max_parallel: 2, idle_minutes: 60 },
                     "awake": awake,
-                    "limits_enforced": false,
+                    "sandbox": { "checked": true, "ok": true, "shared_proc": false, "message": "" },
+                    "claude_code": null,
                     "preview": true,
                 }))
             }
@@ -155,7 +156,6 @@ impl Mock {
                 c.emit("publish", json!({ "url": url, "branch": format!("workshop/{}", &chat[..8]) })).await;
                 Ok(json!({ "url": url }))
             }
-            Request::Events { .. } => Err("unreachable".into()),
         }
     }
 
@@ -207,7 +207,7 @@ async fn script(c: Arc<Chat>, generation: u64, text: String, repo: Option<String
     let short: String = text.chars().take(80).collect();
     let steps = [
         json!({ "type": "assistant", "message": { "content": [
-            { "type": "text", "text": format!("This is the **preview guard**, so nothing real runs here. You asked:\n\n> {short}\n\nOn the server I'd start by looking around the project.") },
+            { "type": "text", "text": format!("This is the **preview**, so nothing real runs here. You asked:\n\n> {short}\n\nOn the server I'd start by looking around the project.") },
             { "type": "tool_use", "id": "t1", "name": "Glob", "input": { "pattern": "src/**/*.rs" } }
         ]}}),
         json!({ "type": "user", "message": { "content": [
