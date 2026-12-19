@@ -3,11 +3,12 @@
 //! The app starts a box by running its own program again as
 //! `workshop __box`, with a [`BoxSpec`] in the environment. That helper:
 //!
-//! 1. lowers its priority (nice 19, idle disk class), keeps to the chosen
-//!    processor threads, and makes itself non-dumpable;
+//! 1. lowers its priority (nice 19, idle disk class) and keeps to the chosen
+//!    processor threads;
 //! 2. makes new user, mount, PID, network, IPC and UTS namespaces. Inside,
 //!    it is user 1000 (the app's own user outside) with no capabilities after
-//!    the final `exec`;
+//!    the final `exec`. Only then does it make itself non-dumpable (before,
+//!    its /proc/self files would belong to root and the maps couldn't be written);
 //! 3. forks the box's PID 1, which builds a fresh root: a read-only view of
 //!    `/usr` and a few `/etc` files, the project at `/work`, Claude's home at
 //!    `/home/box`, private `/tmp` and `/dev`. Website folders, `DATA_DIR`,
@@ -153,7 +154,6 @@ pub fn run_helper() -> ! {
 
     // SAFETY: plain syscalls on this process with constant arguments.
     unsafe {
-        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0);
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
         // ioprio_set(IOPRIO_WHO_PROCESS, self, IOPRIO_CLASS_IDLE): disk time only when nobody else wants it.
@@ -193,6 +193,12 @@ pub fn run_helper() -> ! {
     write_file(Path::new("/proc/self/setgroups"), "deny");
     write_file(Path::new("/proc/self/uid_map"), &format!("1000 {uid} 1"));
     write_file(Path::new("/proc/self/gid_map"), &format!("1000 {gid} 1"));
+    // Only now: a non-dumpable process's /proc/self files belong to root,
+    // so the maps above couldn't be written.
+    // SAFETY: prctl on our own process with constant arguments.
+    unsafe {
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
 
     // A pipe tells the box whether the outer helper is still alive: in the
     // new PID namespace the box can't see its parent's process id.
