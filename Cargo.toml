@@ -1,6 +1,6 @@
 [package]
 name = "workshop"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 rust-version = "1.89"
 description = "A self-hosted place to chat with Claude and let it work on your GitHub projects inside sealed boxes, made to run on AutoNode. No root needed."

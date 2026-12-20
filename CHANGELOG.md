@@ -2,6 +2,20 @@
 
 All notable changes to Workshop. It updates itself through AutoNode.
 
+## [0.0.3] - 2026-12-21
+
+Documentation and release tooling only: the program is unchanged.
+
+### Added
+
+- GitHub releases: pushing a `vX.Y.Z` tag publishes the source code (.zip, .tar.gz) and `workshop-X.Y.Z-SHA256SUMS.txt`, with this changelog's section as the notes. The convention is shared by every Akulav web app: [docs/RELEASING.md](docs/RELEASING.md).
+- [docs/API.md](docs/API.md): every HTTP route and the live event stream, what each does, how and why, with the real limits (memory up to the machine's RAM, disk up to 100 GB, 1–4 parallel boxes, 1–240 minutes idle).
+
+### Changed
+
+- CI (`ci.yml`) has the shared **Version** job (Cargo.toml and this changelog agree) next to **Checks** (rustfmt, Clippy with warnings as errors, the tests including the sandbox ones, a release build and the web script).
+- README in the shared layout (icon, badges, download link, documentation list, troubleshooting).
+
 ## [0.0.2] - 2026-12-19
 
 **No more guard, installer or root.** Workshop now makes its sealed boxes itself.

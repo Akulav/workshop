@@ -33,4 +33,4 @@ The interface files are built into release binaries (`include_str!`); debug buil
 
 ## Release
 
-Bump `version` in `Cargo.toml`, add a `CHANGELOG.md` section `## [x.y.z] - date` commit `Cargo.lock`, push a `vx.y.z` tag. AutoNode deploys from `main`.
+The shared convention is in [docs/RELEASING.md](docs/RELEASING.md): bump `version` in `Cargo.toml` (and commit `Cargo.lock`), turn `## [Unreleased]` into `## [x.y.z] - YYYY-MM-DD` in `CHANGELOG.md`, check with `bash .github/scripts/version.sh`, commit as `vx.y.z: <summary>`, tag `vx.y.z` and push both. `.github/workflows/release.yml` re-runs CI, verifies the tag and publishes the GitHub Release (GitHub's source archives plus `workshop-x.y.z-SHA256SUMS.txt`). AutoNode deploys from `main`. Keep `docs/API.md` in step with every route or engine answer you add or change.

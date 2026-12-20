@@ -1,18 +1,26 @@
 <div align="center">
 
-<img src="web/icon.svg" width="112" height="112" alt="Workshop logo">
+<img src="web/icon.svg" width="128" height="128" alt="Workshop logo">
 
 # Workshop
 
-**Chat with Claude and let it work on your GitHub projects, in sealed boxes on your own server.**
+**Chat with Claude and let it work on your GitHub projects, in sealed boxes on your own server, made by Akulav.**
 
 Made to run on [AutoNode](https://github.com/Akulav/auto-node). One small Rust program, no root, no installer, nothing loaded from other servers.
+
+[![Version](https://img.shields.io/github/v/release/Akulav/workshop?style=for-the-badge&label=version&color=d97757)](CHANGELOG.md)
+[![Commits](https://img.shields.io/github/last-commit/Akulav/workshop/main?style=for-the-badge&label=updated)](https://github.com/Akulav/workshop/commits/main)
+[![Build](https://img.shields.io/github/actions/workflow/status/Akulav/workshop/ci.yml?branch=main&style=for-the-badge&label=build)](https://github.com/Akulav/workshop/actions/workflows/ci.yml)
 
 ![Rust](https://img.shields.io/badge/Rust-%E2%89%A5%201.89-b7410e?style=flat-square&logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/server-Linux-5c6270?style=flat-square)
 ![License](https://img.shields.io/badge/license-source--available-5c6270?style=flat-square)
 
 [What it does](#-what-it-does) · [How it stays safe](#-how-it-stays-safe) · [Install](#-install-on-autonode) · [Limits](#%EF%B8%8F-limits) · [Run it locally](#-run-it-on-your-own-computer) · [Docs](#-documentation)
+
+### [⬇ Download the latest release](https://github.com/Akulav/workshop/releases/latest)
+
+<sub>Every version is a <a href="https://github.com/Akulav/workshop/releases">GitHub Release</a> with its source archives (.zip, .tar.gz) and their SHA-256 checksums. AutoNode deploys straight from <code>main</code>.</sub>
 
 </div>
 
@@ -91,6 +99,7 @@ Opens on <http://127.0.0.1:8790> in **preview mode**: any token is accepted, rep
 | `WORKSHOP_PREVIEW` | `1` for preview mode on Linux too | off (always on elsewhere) |
 
 ```bash
+cargo fmt --check                                      # formatting
 cargo test                                             # unit tests (and real boxes on Linux)
 cargo clippy --all-targets                             # lints
 cargo clippy --target x86_64-unknown-linux-gnu --all-targets   # also checks the Linux-only engine
@@ -100,9 +109,12 @@ cargo clippy --target x86_64-unknown-linux-gnu --all-targets   # also checks the
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, the life of a box, where data lives
 - [docs/SECURITY.md](docs/SECURITY.md): what is protected, how, and the known limits
-- [CHANGELOG.md](CHANGELOG.md)
+- [docs/API.md](docs/API.md): the full HTTP API reference, every route with its input, answer and errors, and what it does, how and why, including the live chat stream
+- [docs/RELEASING.md](docs/RELEASING.md): versions, the changelog, and how a tag becomes a GitHub Release with checksums
+- [CLAUDE.md](CLAUDE.md): conventions for working on the code
+- [CHANGELOG.md](CHANGELOG.md): release notes
 
-## Troubleshooting
+## 🧯 Troubleshooting
 
 - **"Boxes can't start on this server"** with *namespaces*: the server doesn't let ordinary users make user namespaces. Check on the server (inside the container, as root):
 
@@ -119,6 +131,8 @@ cargo clippy --target x86_64-unknown-linux-gnu --all-targets   # also checks the
 
 <div align="center">
 
-Made with ♥ by Akulav · [License](LICENSE)
+**Made with ❤️ by [Akulav](https://github.com/Akulav)**
+
+<sub>© 2026 Akulav. Source-available under the <a href="LICENSE">Akulav Source-Available License</a>.</sub>
 
 </div>

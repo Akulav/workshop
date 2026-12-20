@@ -1,0 +1,56 @@
+# Release: push a tag vX.Y.Z (the version in the version file) to publish a GitHub Release.
+#  1. the CI checks run again (ci.yml);
+#  2. the tag must equal the version file and CHANGELOG.md must have that version's section, which becomes the notes;
+#  3. the release is created: GitHub attaches "Source code (zip)" and "Source code (tar.gz)" to it by itself;
+#  4. <repo>-X.Y.Z-SHA256SUMS.txt, the SHA-256 checksums of those two archives, is uploaded to it,
+#     so a download can be checked with `sha256sum -c`.
+# Nothing is built: the project runs from its source. This file is the same in every Akulav web-app
+# repository; only NAME changes. The convention is in docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+env:
+  NAME: Workshop
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  release:
+    name: Release
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag, version and changelog agree
+        run: bash .github/scripts/version.sh "$GITHUB_REF_NAME" > notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$NAME $GITHUB_REF_NAME" --notes-file notes.md
+      - name: Checksums of the source archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          name="${GITHUB_REPOSITORY#*/}-$version"
+          mkdir -p sums && cd sums
+          # the archives exactly as the release page serves them, under the names GitHub gives them
+          # (the token makes this work for private repositories too)
+          for ext in tar.gz zip; do
+            curl -fsSL --retry 5 --retry-delay 3 -H "Authorization: Bearer $GH_TOKEN" -o "$name.$ext" \
+              "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.$ext"
+          done
+          sha256sum "$name.tar.gz" "$name.zip" > "$name-SHA256SUMS.txt"
+          cat "$name-SHA256SUMS.txt"
+          gh release upload "$GITHUB_REF_NAME" "$name-SHA256SUMS.txt" --clobber --repo "$GITHUB_REPOSITORY"
