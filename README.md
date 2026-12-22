@@ -105,15 +105,6 @@ cargo clippy --all-targets                             # lints
 cargo clippy --target x86_64-unknown-linux-gnu --all-targets   # also checks the Linux-only engine
 ```
 
-## 📚 Documentation
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, the life of a box, where data lives
-- [docs/SECURITY.md](docs/SECURITY.md): what is protected, how, and the known limits
-- [docs/API.md](docs/API.md): the full HTTP API reference, every route with its input, answer and errors, and what it does, how and why, including the live chat stream
-- [docs/RELEASING.md](docs/RELEASING.md): versions, the changelog, and how a tag becomes a GitHub Release with checksums
-- [CLAUDE.md](CLAUDE.md): conventions for working on the code
-- [CHANGELOG.md](CHANGELOG.md): release notes
-
 ## 🧯 Troubleshooting
 
 - **"Boxes can't start on this server"** with *namespaces*: the server doesn't let ordinary users make user namespaces. Check on the server (inside the container, as root):
@@ -126,6 +117,20 @@ cargo clippy --target x86_64-unknown-linux-gnu --all-targets   # also checks the
 - **"…has no Landlock"**: the kernel doesn't have Landlock turned on, and the server's `/proc` can't be made private for boxes, so Workshop refuses to run them. Proxmox, Debian 12+ and Ubuntu 22.04+ kernels have Landlock; check with `cat /sys/kernel/security/lsm`.
 - **Installing Claude Code failed**: the website needs `npm` on its `PATH` and internet access. The message shows npm's last line.
 - **A tool in the box can't download something**: boxes only reach the internet through the proxy, on ports 443 and 80. Tools that ignore `HTTPS_PROXY` (or use other ports, like `git://` or SSH) can't connect; use `https://` addresses.
+
+## 📚 Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts, the life of a box, where data lives
+- [docs/SECURITY.md](docs/SECURITY.md): what is protected, how, and the known limits
+- [docs/API.md](docs/API.md): the full HTTP API reference, every route with its input, answer and errors, and what it does, how and why, including the live chat stream
+- [docs/RELEASING.md](docs/RELEASING.md): versions, the changelog, and how a tag becomes a GitHub Release with checksums
+- [CLAUDE.md](CLAUDE.md): conventions for working on the code
+- [CHANGELOG.md](CHANGELOG.md): release notes
+
+## 🙏 Credits
+
+- [Claude Code](https://claude.com/claude-code) by Anthropic does the work inside the boxes
+- Built with [axum](https://github.com/tokio-rs/axum) and [Tokio](https://tokio.rs)
 
 ---
 

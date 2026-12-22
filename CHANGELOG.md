@@ -2,6 +2,12 @@
 
 All notable changes to Workshop. It updates itself through AutoNode.
 
+## [Unreleased]
+
+### Changed
+
+- README in the shared layout (section order, Credits).
+
 ## [0.0.3] - 2026-12-21
 
 Documentation and release tooling only: the program is unchanged.
